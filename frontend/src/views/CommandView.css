@@ -1,0 +1,17 @@
+.pilot-status {
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.9em;
+}
+
+.pilot-status--active {
+  background: rgba(48, 164, 108, 0.15);
+  color: #30a46c;
+}
+
+.pilot-status--superseded {
+  background: rgba(229, 72, 77, 0.15);
+  color: #e5484d;
+}

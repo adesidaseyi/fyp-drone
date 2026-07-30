@@ -1,0 +1,44 @@
+.flight-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.flight-deck__osd {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.flight-deck__readout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px 24px;
+  margin: 0;
+  flex: 1;
+  min-width: 240px;
+}
+
+.flight-deck__readout > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.2);
+  padding-bottom: 4px;
+}
+
+.flight-deck__readout dt {
+  color: #9ca3af;
+}
+
+.flight-deck__readout dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.flight-deck__role {
+  margin: 0;
+  font-size: 0.9em;
+  color: #9ca3af;
+}

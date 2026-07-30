@@ -1,2 +1,97 @@
-# fyp-drone
-Final year UAV (drone) group project 
+# fyp-drone — GCS Dashboard
+
+Final year UAV (drone) group project: a Ground Control Station web dashboard with two jobs — **piloting/observability** (live video + telemetry) and **surveillance** (face recognition alerts + map).
+
+The full design — architecture, interface contracts, decisions, and build order — lives in [`GCS_Dashboard_Clarity_Guide.md`](./GCS_Dashboard_Clarity_Guide.md). That doc is the canonical spec; this README just gets you running.
+
+## Architecture, in short
+
+Video and annotations travel on **separate channels**: clean video over WebRTC (low latency, for piloting), face-detection metadata + telemetry over WebSocket as small JSON messages. The browser draws bounding boxes on a `<canvas>` layered over the video, lined up using a frame timestamp. Face recognition runs on the GCS backend, not the drone. See the guide's Section 1 for the full picture and diagram.
+
+**Two separate account/identity systems — don't conflate them:**
+- **Operator accounts** — the humans logging into the dashboard (pilot/observer/admin). New: a `users` table, JWT sessions, single-active-pilot enforcement (see below).
+- **Enrolled faces** — the face-recognition watchlist the drone looks for (`POST /api/enrol` etc.). Unrelated, pre-existing, still in-memory mock data.
+
+## Repo layout
+
+```
+fyp-drone/
+├── GCS_Dashboard_Clarity_Guide.md   # canonical spec — contracts, decisions, build plan
+├── backend/                         # Python + FastAPI — WebSocket + REST, mock data for now
+│   ├── .env                         # JWT_SECRET etc. (gitignored — copy from .env.example)
+│   └── app/
+│       ├── main.py                  # app entrypoint, starts the mock generators
+│       ├── schemas.py               # the wire contract (Pydantic)
+│       ├── db.py                    # sqlite `users` table (operator accounts)
+│       ├── auth.py                  # password hashing, JWT issue/verify, FastAPI auth dependencies
+│       ├── seed_user.py             # CLI to create operator accounts (the only way to create one)
+│       ├── connection_manager.py    # broadcasts to all authenticated WS clients
+│       ├── pilot_registry.py        # single-active-pilot tracking ("newest pilot wins")
+│       ├── mock_generators.py       # Phase 1 fake telemetry/detection/alert
+│       └── routers/                 # auth.py (/api/login etc.), ws.py (/ws), rest.py (/api/*)
+└── frontend/                        # React + TypeScript (Vite)
+    └── src/
+        ├── types/contracts.ts       # the wire contract, mirrored (keep in sync with schemas.py)
+        ├── context/AuthProvider.tsx           # login state, in-memory token
+        ├── context/TelemetrySocketProvider.tsx  # the one WebSocket per tab, shared via context
+        ├── components/RequireAuth.tsx  # route guard: login + role gating
+        ├── hooks/useControlInput.ts # gamepad + keyboard fallback -> control messages
+        ├── components/              # OsdHorizon, DetectionOverlay, VideoStage, FlightDeck
+        ├── views/                   # LoginView, CommandView (pilot), ObserverView (read-only)
+        ├── panels/                  # Alerts, Map, Health, Enrolment (pilot/admin only)
+        ├── layout/DashboardLayout.tsx
+        └── debug/MockFeedDebugView.tsx  # raw feed viewer, still mounted at /debug
+```
+
+## Prerequisites
+
+- Node.js ≥ 24, npm ≥ 11
+- Python ≥ 3.13
+- [uv](https://docs.astral.sh/uv/) for Python dependency/venv management
+
+## Backend — setup & run
+
+```
+cd backend
+uv sync                                        # creates backend/.venv, installs deps
+cp .env.example .env                           # then fill in JWT_SECRET (see below)
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+`JWT_SECRET` is required — the app refuses to start without it. Generate one with:
+
+```
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Then seed at least one operator account (there's no signup endpoint — this is the only way accounts get created):
+
+```
+uv run python -m app.seed_user <username> <password> pilot     # exactly one of these
+uv run python -m app.seed_user <username> <password> observer  # as many as you like
+```
+
+- Health check: `curl http://localhost:8000/api/health`
+- Run tests: `uv run pytest`
+
+## Frontend — setup & run
+
+```
+cd frontend
+npm install
+npm run dev                                    # http://localhost:5173
+```
+
+Open the frontend URL and log in with an account you seeded above. Where you land depends on role: pilot → `/` (Command — gamepad/keyboard control), everyone else → `/observer` (read-only). `/debug` (raw feed JSON) is reachable by any logged-in role. Log back in after a page refresh — the session token is kept in memory only, not persisted.
+
+No `sample.mp4` ships with the repo — the video area shows a placeholder until you drop one in `frontend/public/` (see `public/SAMPLE_VIDEO_README.txt`). Real video arrives over WebRTC in Phase 3.
+
+## Status (see guide §6 for the full build plan)
+
+- [x] **Phase 0 — Contracts & setup.** Stack picked (React+TS, FastAPI, uv), repo scaffolded. *Still needs: the whole team signing off on the south boundary (backend ↔ drone) contract in guide §3.1.*
+- [x] **Phase 1 — Mock backend.** WebSocket serves fake telemetry/detection/alert traffic; REST stubs for enrolment/identities/events/health.
+- [x] **Phase 2 — Full frontend against the mock.** Command View (video + canvas overlay + artificial horizon + gamepad/keyboard control) and Observer View (read-only) share one `FlightDeck`; Alerts/Map/Health/Enrolment panels wired to live data.
+- [x] **Auth & access control (added after Phase 2).** Operator accounts (pilot/observer/admin), JWT sessions, WebSocket auth handshake, single-active-pilot enforcement ("newest pilot wins"). Separate from the enrolled-faces watchlist, which is unchanged.
+- [ ] **Phase 3 — Real backend, piece by piece.** Telemetry (MAVLink/SITL) → video (screamrx/WebRTC) → recognition (FaceNet) → enrolment+events (SQLite) → control (MANUAL_CONTROL).
+- [ ] **Phase 4 — Integrate with the real drone/embedded stack.**
+- [ ] **Phase 5 — Harden.** Reconnection, failsafe UI, memory caps, error states.
