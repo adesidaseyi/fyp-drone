@@ -10,7 +10,7 @@ Video and annotations travel on **separate channels**: clean video over WebRTC (
 
 **Two separate account/identity systems — don't conflate them:**
 - **Operator accounts** — the humans logging into the dashboard (pilot/observer/admin). New: a `users` table, JWT sessions, single-active-pilot enforcement (see below).
-- **Enrolled faces** — the face-recognition watchlist the drone looks for (`POST /api/enrol` etc.). Unrelated, pre-existing, still in-memory mock data.
+- **Enrolled faces** — the face-recognition watchlist the drone looks for (`POST /api/enrol` etc.). Unrelated concern, now persisted in SQLite alongside recognition events (mock enrolment metadata for now; real FaceNet embeddings arrive with the recognition step).
 
 ## Repo layout
 
@@ -22,7 +22,7 @@ fyp-drone/
 │   └── app/
 │       ├── main.py                  # app entrypoint, starts the mock generators
 │       ├── schemas.py               # the wire contract (Pydantic)
-│       ├── db.py                    # sqlite `users` table (operator accounts)
+│       ├── db.py                    # sqlite: `users` (operator accounts) + `identities`/`events` (watchlist + history)
 │       ├── auth.py                  # password hashing, JWT issue/verify, FastAPI auth dependencies
 │       ├── seed_user.py             # CLI to create operator accounts (the only way to create one)
 │       ├── connection_manager.py    # broadcasts to all authenticated WS clients
@@ -116,5 +116,6 @@ Video now arrives over **WebRTC** (Phase 3, step 2). The backend republishes a s
 - [ ] **Phase 3 — Real backend, piece by piece.** Telemetry (MAVLink/SITL) → video (screamrx/WebRTC) → recognition (FaceNet) → enrolment+events (SQLite) → control (MANUAL_CONTROL).
   - [x] **Telemetry.** Real MAVLink decode (`app/mavlink_telemetry.py`) emits the same `telemetry` contract as the mock, selected with `TELEMETRY_SOURCE=mavlink` (mock stays the default). See "Real telemetry" below.
   - [x] **Video.** Real WebRTC republish (`app/webrtc_video.py`, `POST /api/webrtc/offer`) with a synthetic source standing in for the drone feed; frontend `VideoStage` is a real WebRTC client. Swapping in `screamrx`/H.264 is a source change behind the same signaling contract.
+  - [x] **Enrolment + events persistence.** Identities and recognition events moved from in-memory dicts to SQLite (`app/db.py`), so they survive a restart; mock alerts are logged as events. (Done ahead of recognition, which needs this store to match against and log to.)
 - [ ] **Phase 4 — Integrate with the real drone/embedded stack.**
 - [ ] **Phase 5 — Harden.** Reconnection, failsafe UI, memory caps, error states.

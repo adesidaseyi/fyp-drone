@@ -1,6 +1,10 @@
 """Non-realtime REST endpoints: enrolment, identity management, historical
-events, and health (guide §3.2). Phase 1 backs these with in-memory fake
-data; Phase 3 swaps this for a real FaceNet embedding store + SQLite.
+events, and health (guide §3.2).
+
+Identities and events are persisted in SQLite (app/db.py) so they survive a
+restart. Enrolment still just records the sample count for now; Phase 3's
+recognition step computes and stores a real FaceNet embedding per identity
+behind this same endpoint.
 """
 
 from __future__ import annotations
@@ -10,37 +14,28 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
+from app import db
 from app.auth import get_current_user, require_pilot_or_admin
-from app.mock_generators import BASE_LAT, BASE_LON, KNOWN_IDENTITIES
-from app.schemas import EventRecord, GpsPoint, HealthStatus, IdentityRecord
+from app.mock_generators import KNOWN_IDENTITIES
+from app.schemas import EventRecord, HealthStatus, IdentityRecord
 from app.state import manager
 
 router = APIRouter(prefix="/api")
 
 _start_time = time.monotonic()
-_identities: dict[str, IdentityRecord] = {}
-_events: list[EventRecord] = []
+
+MIN_ENROL_IMAGES = 5
 
 
-def _seed_mock_data() -> None:
+def seed_reference_data() -> None:
+    """Idempotently enrol the mock watchlist identities on a fresh DB, so the
+    enrolment panel and alert feed line up with the names the mock generators
+    "recognize". A no-op once anything is enrolled (including real enrolments)."""
+    if db.count_identities() > 0:
+        return
     now = time.time()
     for name in KNOWN_IDENTITIES:
-        record = IdentityRecord(
-            id=str(uuid.uuid4()), name=name, sample_count=5, enrolled_at=now
-        )
-        _identities[record.id] = record
-        _events.append(
-            EventRecord(
-                id=f"evt_{uuid.uuid4().hex[:8]}",
-                ts=now - 3600,
-                identity=name,
-                confidence=0.9,
-                gps=GpsPoint(lat=BASE_LAT, lon=BASE_LON),
-            )
-        )
-
-
-_seed_mock_data()
+        db.create_identity(str(uuid.uuid4()), name, MIN_ENROL_IMAGES, now)
 
 
 @router.post(
@@ -54,19 +49,15 @@ async def enrol_identity(
     id: str | None = Form(None),
     images: list[UploadFile] = File(...),
 ) -> IdentityRecord:
-    if len(images) < 5:
-        raise HTTPException(422, "At least 5 images are required to enrol an identity.")
+    if len(images) < MIN_ENROL_IMAGES:
+        raise HTTPException(422, f"At least {MIN_ENROL_IMAGES} images are required to enrol an identity.")
     record_id = id or str(uuid.uuid4())
-    record = IdentityRecord(
-        id=record_id, name=name, sample_count=len(images), enrolled_at=time.time()
-    )
-    _identities[record_id] = record
-    return record
+    return db.create_identity(record_id, name, len(images), time.time())
 
 
 @router.get("/identities", response_model=list[IdentityRecord], dependencies=[Depends(get_current_user)])
 async def list_identities() -> list[IdentityRecord]:
-    return list(_identities.values())
+    return db.list_identities()
 
 
 @router.delete(
@@ -75,9 +66,8 @@ async def list_identities() -> list[IdentityRecord]:
     dependencies=[Depends(require_pilot_or_admin)],
 )
 async def delete_identity(identity_id: str) -> None:
-    if identity_id not in _identities:
+    if not db.delete_identity(identity_id):
         raise HTTPException(404, "Identity not found.")
-    del _identities[identity_id]
 
 
 @router.get("/events", response_model=list[EventRecord], dependencies=[Depends(get_current_user)])
@@ -86,14 +76,7 @@ async def list_events(
     to: float | None = Query(None),
     identity: str | None = Query(None),
 ) -> list[EventRecord]:
-    results = _events
-    if identity:
-        results = [e for e in results if e.identity == identity]
-    if from_ is not None:
-        results = [e for e in results if e.ts >= from_]
-    if to is not None:
-        results = [e for e in results if e.ts <= to]
-    return results
+    return db.query_events(from_ts=from_, to_ts=to, identity=identity)
 
 
 @router.get("/health", response_model=HealthStatus)

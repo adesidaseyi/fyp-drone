@@ -40,6 +40,7 @@ TELEMETRY_SOURCE = os.environ.get("TELEMETRY_SOURCE", "mock").strip().lower()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_db()
+    rest.seed_reference_data()  # idempotently enrol the mock watchlist on a fresh DB
     if TELEMETRY_SOURCE == "mavlink":
         logger.info("telemetry source: mavlink (real)")
         telemetry_task = asyncio.create_task(mavlink_telemetry.telemetry_loop(manager))

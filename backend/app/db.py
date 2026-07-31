@@ -1,9 +1,14 @@
-"""Minimal SQLite persistence for operator accounts (the `users` table).
+"""SQLite persistence for the backend.
 
-Separate from the face-recognition watchlist (`IdentityRecord` in schemas.py,
-still in-memory mock data in routers/rest.py) — this is a different concern:
-who can log into the dashboard, not who the drone is looking for. One table,
-so stdlib sqlite3 directly rather than pulling in an ORM.
+Two unrelated concerns share this file (and DB), each in its own table(s):
+
+- **Operator accounts** (`users`) — who can log into the dashboard.
+- **Face-recognition watchlist + history** (`identities`, `events`) — who the
+  drone looks for, and the recognition events it has logged (guide §3.2). These
+  moved out of in-memory mock data in routers/rest.py so they survive a
+  restart. The wire models in schemas.py double as the row shape.
+
+One small schema, so stdlib sqlite3 directly rather than pulling in an ORM.
 """
 
 from __future__ import annotations
@@ -15,6 +20,8 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+
+from app.schemas import EventRecord, GpsPoint, IdentityRecord
 
 
 def _db_path() -> str:
@@ -47,6 +54,29 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS identities (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                sample_count INTEGER NOT NULL,
+                enrolled_at REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS events (
+                id TEXT PRIMARY KEY,
+                ts REAL NOT NULL,
+                identity TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                lat REAL NOT NULL,
+                lon REAL NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts)")
 
 
 @dataclass
@@ -86,3 +116,106 @@ def list_usernames_by_role(role: str) -> list[str]:
 def delete_user(username: str) -> None:
     with get_connection() as conn:
         conn.execute("DELETE FROM users WHERE username = ?", (username,))
+
+
+# --- Face-recognition watchlist (identities) --------------------------------
+
+
+def create_identity(
+    identity_id: str, name: str, sample_count: int, enrolled_at: float
+) -> IdentityRecord:
+    # INSERT OR REPLACE: enrolling with an existing id overwrites it, matching
+    # the previous in-memory dict-assignment semantics.
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO identities (id, name, sample_count, enrolled_at) VALUES (?, ?, ?, ?)",
+            (identity_id, name, sample_count, enrolled_at),
+        )
+    return IdentityRecord(
+        id=identity_id, name=name, sample_count=sample_count, enrolled_at=enrolled_at
+    )
+
+
+def list_identities() -> list[IdentityRecord]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT id, name, sample_count, enrolled_at FROM identities ORDER BY enrolled_at"
+        ).fetchall()
+    return [
+        IdentityRecord(
+            id=row["id"],
+            name=row["name"],
+            sample_count=row["sample_count"],
+            enrolled_at=row["enrolled_at"],
+        )
+        for row in rows
+    ]
+
+
+def delete_identity(identity_id: str) -> bool:
+    """Delete an identity; returns True if a row was removed, False if absent."""
+    with get_connection() as conn:
+        cursor = conn.execute("DELETE FROM identities WHERE id = ?", (identity_id,))
+    return cursor.rowcount > 0
+
+
+def count_identities() -> int:
+    with get_connection() as conn:
+        return conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0]
+
+
+# --- Recognition events (history) -------------------------------------------
+
+
+def append_event(
+    event_id: str, ts: float, identity: str, confidence: float, lat: float, lon: float
+) -> EventRecord:
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO events (id, ts, identity, confidence, lat, lon) VALUES (?, ?, ?, ?, ?, ?)",
+            (event_id, ts, identity, confidence, lat, lon),
+        )
+    return EventRecord(
+        id=event_id, ts=ts, identity=identity, confidence=confidence, gps=GpsPoint(lat=lat, lon=lon)
+    )
+
+
+def query_events(
+    from_ts: float | None = None,
+    to_ts: float | None = None,
+    identity: str | None = None,
+) -> list[EventRecord]:
+    """Historical recognition events, newest first, with optional filters
+    (guide §3.2: `/api/events?from=&to=&identity=`)."""
+    clauses: list[str] = []
+    params: list[object] = []
+    if identity is not None:
+        clauses.append("identity = ?")
+        params.append(identity)
+    if from_ts is not None:
+        clauses.append("ts >= ?")
+        params.append(from_ts)
+    if to_ts is not None:
+        clauses.append("ts <= ?")
+        params.append(to_ts)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"SELECT id, ts, identity, confidence, lat, lon FROM events{where} ORDER BY ts DESC",
+            params,
+        ).fetchall()
+    return [
+        EventRecord(
+            id=row["id"],
+            ts=row["ts"],
+            identity=row["identity"],
+            confidence=row["confidence"],
+            gps=GpsPoint(lat=row["lat"], lon=row["lon"]),
+        )
+        for row in rows
+    ]
+
+
+def count_events() -> int:
+    with get_connection() as conn:
+        return conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
