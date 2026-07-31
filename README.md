@@ -74,6 +74,27 @@ uv run python -m app.seed_user <username> <password> observer  # as many as you 
 - Health check: `curl http://localhost:8000/api/health`
 - Run tests: `uv run pytest`
 
+### Real telemetry (Phase 3, step 1)
+
+By default the backend serves fabricated telemetry. To decode **real MAVLink**
+instead — from an actual drone or from ArduPilot SITL — set `TELEMETRY_SOURCE=mavlink`
+(and optionally `MAVLINK_ENDPOINT`, default `udpin:0.0.0.0:14550`). Detection and
+alert traffic stay mock until their own Phase 3 steps land.
+
+No drone or SITL handy? A small simulator streams real MAVLink v2 over UDP so you
+can exercise the path end-to-end:
+
+```
+# terminal 1 — stream fake MAVLink to UDP 14550
+uv run python -m tools.mavlink_sim
+
+# terminal 2 — run the backend against it
+TELEMETRY_SOURCE=mavlink uv run uvicorn app.main:app --reload --port 8000
+```
+
+Swapping in ArduPilot **SITL** is the real validation step and needs no backend
+change — it emits the same MAVLink messages the simulator does.
+
 ## Frontend — setup & run
 
 ```
@@ -93,5 +114,6 @@ No `sample.mp4` ships with the repo — the video area shows a placeholder until
 - [x] **Phase 2 — Full frontend against the mock.** Command View (video + canvas overlay + artificial horizon + gamepad/keyboard control) and Observer View (read-only) share one `FlightDeck`; Alerts/Map/Health/Enrolment panels wired to live data.
 - [x] **Auth & access control (added after Phase 2).** Operator accounts (pilot/observer/admin), JWT sessions, WebSocket auth handshake, single-active-pilot enforcement ("newest pilot wins"). Separate from the enrolled-faces watchlist, which is unchanged.
 - [ ] **Phase 3 — Real backend, piece by piece.** Telemetry (MAVLink/SITL) → video (screamrx/WebRTC) → recognition (FaceNet) → enrolment+events (SQLite) → control (MANUAL_CONTROL).
+  - [x] **Telemetry.** Real MAVLink decode (`app/mavlink_telemetry.py`) emits the same `telemetry` contract as the mock, selected with `TELEMETRY_SOURCE=mavlink` (mock stays the default). See "Real telemetry" below.
 - [ ] **Phase 4 — Integrate with the real drone/embedded stack.**
 - [ ] **Phase 5 — Harden.** Reconnection, failsafe UI, memory caps, error states.
