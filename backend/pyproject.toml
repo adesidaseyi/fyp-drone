@@ -5,8 +5,10 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "aiortc>=1.15.0",
     "bcrypt>=5.0.0",
     "fastapi>=0.139.0",
+    "numpy>=2.5.1",
     "pydantic>=2.13.4",
     "pyjwt>=2.13.0",
     "pymavlink>=2.4.49",

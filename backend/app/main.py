@@ -22,9 +22,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import mavlink_telemetry, mock_generators
+from app import mavlink_telemetry, mock_generators, webrtc_video
 from app.db import init_db
-from app.routers import auth, rest, ws
+from app.routers import auth, rest, webrtc, ws
 from app.state import manager
 
 logging.basicConfig(level=logging.INFO)
@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await webrtc_video.close_all()  # tear down any open WebRTC peer connections
 
 
 app = FastAPI(title="GCS Backend (mock)", lifespan=lifespan)
@@ -73,3 +74,4 @@ app.add_middleware(
 app.include_router(ws.router)
 app.include_router(rest.router)
 app.include_router(auth.router)
+app.include_router(webrtc.router)

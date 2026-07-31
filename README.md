@@ -105,7 +105,7 @@ npm run dev                                    # http://localhost:5173
 
 Open the frontend URL and log in with an account you seeded above. Where you land depends on role: pilot → `/` (Command — gamepad/keyboard control), everyone else → `/observer` (read-only). `/debug` (raw feed JSON) is reachable by any logged-in role. Log back in after a page refresh — the session token is kept in memory only, not persisted.
 
-No `sample.mp4` ships with the repo — the video area shows a placeholder until you drop one in `frontend/public/` (see `public/SAMPLE_VIDEO_README.txt`). Real video arrives over WebRTC in Phase 3.
+Video now arrives over **WebRTC** (Phase 3, step 2). The backend republishes a synthetic animated test pattern as a stand-in for the drone's H.264 feed, so the Command/Observer views show real live video with the detection overlay on top — no `sample.mp4` needed. If the video area shows "No video source", the backend isn't running or WebRTC negotiation didn't complete. The real drone feed (`screamrx` → this same WebRTC channel) is the remaining swap.
 
 ## Status (see guide §6 for the full build plan)
 
@@ -115,5 +115,6 @@ No `sample.mp4` ships with the repo — the video area shows a placeholder until
 - [x] **Auth & access control (added after Phase 2).** Operator accounts (pilot/observer/admin), JWT sessions, WebSocket auth handshake, single-active-pilot enforcement ("newest pilot wins"). Separate from the enrolled-faces watchlist, which is unchanged.
 - [ ] **Phase 3 — Real backend, piece by piece.** Telemetry (MAVLink/SITL) → video (screamrx/WebRTC) → recognition (FaceNet) → enrolment+events (SQLite) → control (MANUAL_CONTROL).
   - [x] **Telemetry.** Real MAVLink decode (`app/mavlink_telemetry.py`) emits the same `telemetry` contract as the mock, selected with `TELEMETRY_SOURCE=mavlink` (mock stays the default). See "Real telemetry" below.
+  - [x] **Video.** Real WebRTC republish (`app/webrtc_video.py`, `POST /api/webrtc/offer`) with a synthetic source standing in for the drone feed; frontend `VideoStage` is a real WebRTC client. Swapping in `screamrx`/H.264 is a source change behind the same signaling contract.
 - [ ] **Phase 4 — Integrate with the real drone/embedded stack.**
 - [ ] **Phase 5 — Harden.** Reconnection, failsafe UI, memory caps, error states.
