@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import mavlink_telemetry, mock_generators, webrtc_video
 from app.db import init_db
 from app.routers import auth, rest, webrtc, ws
-from app.state import manager
+from app.state import control_output, manager
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -41,6 +41,7 @@ TELEMETRY_SOURCE = os.environ.get("TELEMETRY_SOURCE", "mock").strip().lower()
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_db()
     rest.seed_reference_data()  # idempotently enrol the mock watchlist on a fresh DB
+    control_output.start()  # opens the control uplink only if CONTROL_SINK=mavlink
     if TELEMETRY_SOURCE == "mavlink":
         logger.info("telemetry source: mavlink (real)")
         telemetry_task = asyncio.create_task(mavlink_telemetry.telemetry_loop(manager))
@@ -61,6 +62,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await webrtc_video.close_all()  # tear down any open WebRTC peer connections
+        control_output.close()
 
 
 app = FastAPI(title="GCS Backend (mock)", lifespan=lifespan)
