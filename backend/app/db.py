@@ -13,6 +13,7 @@ One small schema, so stdlib sqlite3 directly rather than pulling in an ORM.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
@@ -60,10 +61,15 @@ def init_db() -> None:
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
                 sample_count INTEGER NOT NULL,
-                enrolled_at REAL NOT NULL
+                enrolled_at REAL NOT NULL,
+                embedding TEXT
             )
             """
         )
+        # Migrate DBs created before the embedding column existed.
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(identities)")}
+        if "embedding" not in existing:
+            conn.execute("ALTER TABLE identities ADD COLUMN embedding TEXT")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS events (
@@ -122,18 +128,34 @@ def delete_user(username: str) -> None:
 
 
 def create_identity(
-    identity_id: str, name: str, sample_count: int, enrolled_at: float
+    identity_id: str,
+    name: str,
+    sample_count: int,
+    enrolled_at: float,
+    embedding: list[float] | None = None,
 ) -> IdentityRecord:
     # INSERT OR REPLACE: enrolling with an existing id overwrites it, matching
-    # the previous in-memory dict-assignment semantics.
+    # the previous in-memory dict-assignment semantics. The embedding (the mean
+    # FaceNet vector, once real) is stored as JSON; None for reference seeds.
+    embedding_json = json.dumps(embedding) if embedding is not None else None
     with get_connection() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO identities (id, name, sample_count, enrolled_at) VALUES (?, ?, ?, ?)",
-            (identity_id, name, sample_count, enrolled_at),
+            "INSERT OR REPLACE INTO identities (id, name, sample_count, enrolled_at, embedding) VALUES (?, ?, ?, ?, ?)",
+            (identity_id, name, sample_count, enrolled_at, embedding_json),
         )
     return IdentityRecord(
         id=identity_id, name=name, sample_count=sample_count, enrolled_at=enrolled_at
     )
+
+
+def list_enrolled_embeddings() -> list[tuple[str, list[float]]]:
+    """(name, embedding) for every identity that has one — the watchlist the
+    recognizer matches probes against."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT name, embedding FROM identities WHERE embedding IS NOT NULL"
+        ).fetchall()
+    return [(row["name"], json.loads(row["embedding"])) for row in rows]
 
 
 def list_identities() -> list[IdentityRecord]:

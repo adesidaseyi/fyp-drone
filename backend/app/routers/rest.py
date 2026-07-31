@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from app import db
 from app.auth import get_current_user, require_pilot_or_admin
 from app.mock_generators import KNOWN_IDENTITIES
+from app.recognition import get_embedder, mean_embedding
 from app.schemas import EventRecord, HealthStatus, IdentityRecord
 from app.state import manager
 
@@ -52,7 +53,13 @@ async def enrol_identity(
     if len(images) < MIN_ENROL_IMAGES:
         raise HTTPException(422, f"At least {MIN_ENROL_IMAGES} images are required to enrol an identity.")
     record_id = id or str(uuid.uuid4())
-    return db.create_identity(record_id, name, len(images), time.time())
+    # Compute one embedding per image and store their mean as the identity's
+    # representative vector (guide §3.2). The embedder is the FaceNet swap seam
+    # (see recognition.py); the mean + storage here are the real pipeline.
+    embedder = get_embedder()
+    per_image = [embedder.embed(await image.read()) for image in images]
+    embedding = mean_embedding(per_image)
+    return db.create_identity(record_id, name, len(images), time.time(), embedding=embedding)
 
 
 @router.get("/identities", response_model=list[IdentityRecord], dependencies=[Depends(get_current_user)])
