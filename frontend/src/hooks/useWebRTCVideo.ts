@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { backoffDelay } from "../lib/backoff";
 import { postWebRTCOffer } from "../lib/api";
 
 export type VideoStatus = "idle" | "connecting" | "live" | "failed";
@@ -10,7 +11,9 @@ export type VideoStatus = "idle" | "connecting" | "live" | "failed";
  *
  * Signaling is the WHEP-style single-shot in lib/api.ts: create an offer,
  * gather ICE fully (non-trickle, matching the backend), POST it, apply the
- * answer. Happy-path only — reconnect/backoff is Phase 5 hardening.
+ * answer. Auto-reconnects with exponential backoff if the peer connection
+ * fails or drops (guide §5) — a cellular dropout renegotiates a fresh
+ * connection rather than leaving a frozen frame until a page reload.
  */
 export function useWebRTCVideo(token: string | null): {
   stream: MediaStream | null;
@@ -26,43 +29,80 @@ export function useWebRTCVideo(token: string | null): {
       return;
     }
 
-    let cancelled = false;
-    // No ICE servers: the backend is on the LAN / WireGuard subnet, so host
-    // candidates connect directly with no STUN/TURN.
-    const pc = new RTCPeerConnection();
-    pc.addTransceiver("video", { direction: "recvonly" });
+    let stopped = false; // set on unmount / token change, to halt reconnects
+    let attempt = 0;
+    let retryTimer: number | null = null;
+    let pc: RTCPeerConnection | null = null;
 
-    pc.ontrack = (event) => {
-      if (!cancelled) setStream(event.streams[0]);
-    };
-    pc.onconnectionstatechange = () => {
-      if (cancelled) return;
-      const state = pc.connectionState;
-      if (state === "connected") setStatus("live");
-      else if (state === "failed" || state === "disconnected" || state === "closed") {
-        setStatus("failed");
-      }
+    const scheduleReconnect = () => {
+      if (stopped) return;
+      retryTimer = window.setTimeout(connect, backoffDelay(attempt));
+      attempt += 1;
     };
 
-    setStatus("connecting");
-    (async () => {
+    // Tear the connection down once and retry. Detaching the handler first
+    // stops the self-inflicted "closed" transition from scheduling a second
+    // reconnect.
+    const teardownAndRetry = () => {
+      if (stopped || pc === null) return;
+      const dead = pc;
+      pc = null;
+      dead.onconnectionstatechange = null;
+      dead.ontrack = null;
       try {
-        await pc.setLocalDescription(await pc.createOffer());
-        await waitForIceGathering(pc);
-        const local = pc.localDescription;
+        dead.close();
+      } catch {
+        // already closed
+      }
+      setStream(null);
+      setStatus("failed");
+      scheduleReconnect();
+    };
+
+    const connect = async () => {
+      if (stopped) return;
+      setStatus("connecting");
+      // No ICE servers: the backend is on the LAN / WireGuard subnet, so host
+      // candidates connect directly with no STUN/TURN.
+      const thisPc = new RTCPeerConnection();
+      pc = thisPc;
+      thisPc.addTransceiver("video", { direction: "recvonly" });
+
+      thisPc.ontrack = (event) => {
+        if (!stopped) setStream(event.streams[0]);
+      };
+      thisPc.onconnectionstatechange = () => {
+        if (stopped || pc !== thisPc) return;
+        const state = thisPc.connectionState;
+        if (state === "connected") {
+          setStatus("live");
+          attempt = 0; // healthy — reset the backoff
+        } else if (state === "failed" || state === "disconnected" || state === "closed") {
+          teardownAndRetry();
+        }
+      };
+
+      try {
+        await thisPc.setLocalDescription(await thisPc.createOffer());
+        await waitForIceGathering(thisPc);
+        const local = thisPc.localDescription;
         if (!local) throw new Error("no local description");
         const answer = await postWebRTCOffer({ sdp: local.sdp, type: local.type }, token);
-        if (cancelled) return;
-        await pc.setRemoteDescription(answer as RTCSessionDescriptionInit);
+        if (stopped || pc !== thisPc) return;
+        await thisPc.setRemoteDescription(answer as RTCSessionDescriptionInit);
       } catch {
-        if (!cancelled) setStatus("failed");
+        // Signaling failed (e.g. backend down) — retry on the same backoff.
+        if (!stopped && pc === thisPc) teardownAndRetry();
       }
-    })();
+    };
+
+    connect();
 
     return () => {
-      cancelled = true;
+      stopped = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
       setStream(null);
-      pc.close();
+      if (pc) pc.close();
     };
   }, [token]);
 
