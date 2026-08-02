@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useAuth } from "../context/AuthProvider";
+import { useWebRTCVideo } from "../hooks/useWebRTCVideo";
 import type { DetectionMessage } from "../types/contracts";
 import { DetectionOverlay } from "./DetectionOverlay";
 import "./VideoStage.css";
@@ -8,38 +10,52 @@ interface VideoStageProps {
 }
 
 /**
- * Real video arrives over WebRTC in Phase 3; for now this plays a local
- * looping sample.mp4 (see public/SAMPLE_VIDEO_README.txt). No file ships
- * with the repo, so a missing/failed source falls back to a placeholder
- * instead of a broken-image icon, keeping the overlay/OSD demoable either way.
+ * Live video over WebRTC (guide §1 + Phase 3, step 2). The backend currently
+ * republishes a synthetic test pattern as a stand-in for the drone's H.264
+ * feed; the frontend can't tell the difference, which is the point — the real
+ * feed drops in behind the same WebRTC contract. Detection boxes are drawn by
+ * DetectionOverlay on a canvas layered on top, never burned into the frames.
+ *
+ * Until the stream is live (connecting, or negotiation failed because the
+ * backend is down), a placeholder keeps the overlay/OSD demoable.
  */
 export function VideoStage({ detection }: VideoStageProps) {
+  const { token } = useAuth();
+  const { stream, status } = useWebRTCVideo(token);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [videoAvailable, setVideoAvailable] = useState(true);
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = stream;
+  }, [stream]);
+
+  const live = status === "live" && stream !== null;
 
   return (
     <div className="video-stage">
-      {videoAvailable ? (
-        <video
-          ref={videoRef}
-          className="video-stage__video"
-          src="/sample.mp4"
-          autoPlay
-          loop
-          muted
-          playsInline
-          onError={() => setVideoAvailable(false)}
-        />
-      ) : (
+      <video
+        ref={videoRef}
+        className="video-stage__video"
+        autoPlay
+        muted
+        playsInline
+        style={{ display: live ? "block" : "none" }}
+      />
+      {!live && (
         <div className="video-stage__placeholder">
-          <p>No video source.</p>
-          <p>
-            Drop a looping <code>sample.mp4</code> in <code>frontend/public/</code> (see{" "}
-            <code>public/SAMPLE_VIDEO_README.txt</code>). Real video arrives via WebRTC in Phase 3.
-          </p>
+          {status === "connecting" ? (
+            <p>Connecting to video…</p>
+          ) : (
+            <>
+              <p>No video source.</p>
+              <p>
+                WebRTC negotiation didn't complete — check the backend is running. Real drone
+                video drops in behind this same WebRTC channel in a later Phase 3 step.
+              </p>
+            </>
+          )}
         </div>
       )}
-      <DetectionOverlay detection={detection} videoEl={videoAvailable ? videoRef.current : null} />
+      <DetectionOverlay detection={detection} videoEl={live ? videoRef.current : null} />
     </div>
   );
 }
