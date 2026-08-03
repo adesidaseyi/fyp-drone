@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getHealth } from "../lib/api";
+import { getHealth } from "../reactlib/api";
 import type { HealthStatus } from "../types/contracts";
 
 const POLL_INTERVAL_MS = 5000;

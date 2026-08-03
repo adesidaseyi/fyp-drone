@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { getMe, login as loginRequest, logout as logoutRequest } from "../lib/api";
+import { getMe, login as loginRequest, logout as logoutRequest } from "../reactlib/api";
 import type { Role } from "../types/contracts";
 
 interface AuthValue {
