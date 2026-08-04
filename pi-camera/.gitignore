@@ -1,0 +1,12 @@
+# Recorded clips and headless frame dumps — data, not source. Keep them off git.
+recordings/
+captures/
+*.avi
+*.mp4
+*.jpg
+*.jpeg
+*.png
+
+# Python cruft
+__pycache__/
+*.pyc
