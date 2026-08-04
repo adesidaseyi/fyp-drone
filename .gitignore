@@ -218,3 +218,11 @@ frontend/.vite/
 # Operator-accounts SQLite DB + local secrets (backend/.env.example is the template)
 backend/*.db
 backend/.env
+
+# --- Project-specific overrides ---------------------------------------------
+# The Python "Distribution / packaging" rules above (notably `lib/`) are
+# unanchored and unintentionally match the frontend's TypeScript source
+# directory `frontend/src/lib/`, which silently kept `api.ts` out of git.
+# Re-include the frontend source lib so it is tracked.
+!frontend/src/lib/
+!frontend/src/lib/**

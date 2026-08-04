@@ -14,6 +14,7 @@ import random
 import time
 import uuid
 
+from app import db
 from app.connection_manager import ConnectionManager
 from app.schemas import (
     AlertMessage,
@@ -139,5 +140,16 @@ async def alert_loop(manager: ConnectionManager) -> None:
             identity=identity,
             confidence=round(random.uniform(0.8, 0.97), 2),
             gps=GpsPoint(lat=round(world.lat, 6), lon=round(world.lon, 6)),
+        )
+        # An alert *is* a recognition event — log it so /api/events reflects
+        # live history, not just what was there at startup. (Real recognition
+        # in a later Phase 3 step emits alerts the same way.)
+        db.append_event(
+            event_id=message.id,
+            ts=message.ts,
+            identity=message.identity,
+            confidence=message.confidence,
+            lat=message.gps.lat,
+            lon=message.gps.lon,
         )
         await manager.broadcast(message.model_dump())
