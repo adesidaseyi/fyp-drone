@@ -210,7 +210,7 @@ __marimo__/
 node_modules/
 frontend/dist/
 frontend/.vite/
-frontend/public/sample.mp4
+#frontend/public/sample.mp4
 
 # Python virtual env (uv creates backend/.venv)
 .venv/
