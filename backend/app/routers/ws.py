@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from app.auth import decode_token
 from app.schemas import AuthMessage, ControlMessage, SessionMessage
-from app.state import manager, pilot_registry
+from app.state import control_output, manager, pilot_registry
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 logger.debug(
                     "control seq=%s axes=%s buttons=%s", control.seq, control.axes, control.buttons
                 )
+                # Forward to the flight controller as MANUAL_CONTROL. No-op
+                # unless the control sink is enabled (disabled by default).
+                control_output.send(control.axes, control.buttons)
             else:
                 logger.debug("ignoring control from non-active connection (role=%s)", role)
     except WebSocketDisconnect:
