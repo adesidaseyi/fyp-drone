@@ -29,7 +29,10 @@ const FALLBACK_CENTER: [number, number] = [6.6018, 3.3515];
 
 export function MapPanel() {
   const { telemetry, detection } = useTelemetrySocket();
-  const dronePosition: [number, number] | null = telemetry
+  // No GPS fix means no position message at all — leave the marker off the
+  // map rather than inventing coordinates. The existing `dronePosition &&`
+  // guards below then handle the no-fix case on their own.
+  const dronePosition: [number, number] | null = telemetry?.position
     ? [telemetry.position.lat, telemetry.position.lon]
     : null;
 

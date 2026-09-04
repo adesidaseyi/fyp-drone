@@ -48,7 +48,12 @@ class TelemetryMessage(BaseModel):
     type: Literal["telemetry"] = "telemetry"
     ts: float
     attitude: Attitude
-    position: Position
+    # None when the aircraft has no GPS fix — indoors it sends no
+    # GLOBAL_POSITION_INT at all. Fabricating a position would put the map
+    # marker at 0,0 (a real spot in the Atlantic), so absence is reported
+    # honestly instead. `gps.fix_type == 0` says the same thing in MAVLink's
+    # own vocabulary.
+    position: Position | None = None
     battery: Battery
     gps: GpsFix
     vfr: Vfr

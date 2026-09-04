@@ -31,7 +31,7 @@ export function FlightDeck({ telemetry, detection, pilot }: FlightDeckProps) {
           </div>
           <div>
             <dt>Altitude</dt>
-            <dd>{telemetry ? `${telemetry.position.rel_alt_m.toFixed(1)} m` : "—"}</dd>
+            <dd>{telemetry?.position ? `${telemetry.position.rel_alt_m.toFixed(1)} m` : "—"}</dd>
           </div>
           <div>
             <dt>Speed</dt>
@@ -44,7 +44,12 @@ export function FlightDeck({ telemetry, detection, pilot }: FlightDeckProps) {
           <div>
             <dt>GPS</dt>
             <dd>
-              {telemetry ? `${telemetry.gps.satellites} sats (fix ${telemetry.gps.fix_type})` : "—"}
+              {/* MAVLink GPS_FIX_TYPE: 0/1 mean no usable fix, 2+ are 2D/3D/RTK. */}
+              {!telemetry
+                ? "—"
+                : telemetry.gps.fix_type < 2
+                  ? "No fix"
+                  : `${telemetry.gps.satellites} sats (fix ${telemetry.gps.fix_type})`}
             </dd>
           </div>
         </dl>

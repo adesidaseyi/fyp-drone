@@ -28,8 +28,10 @@ export function MockFeedDebugView() {
               {telemetry.attitude.pitch}°, yaw {telemetry.attitude.yaw}°
             </li>
             <li>
-              Position: {telemetry.position.lat.toFixed(5)},{" "}
-              {telemetry.position.lon.toFixed(5)} @ {telemetry.position.rel_alt_m} m
+              Position:{" "}
+              {telemetry.position
+                ? `${telemetry.position.lat.toFixed(5)}, ${telemetry.position.lon.toFixed(5)} @ ${telemetry.position.rel_alt_m} m`
+                : "none (no GPS fix)"}
             </li>
             <li>
               Battery: {telemetry.battery.voltage} V, {telemetry.battery.remaining_pct}%

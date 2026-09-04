@@ -1,0 +1,40 @@
+# MediaMTX config for the GCS video republish.
+#
+# Role: take the H.264 the screamrx pipeline receives from the drone and
+# serve it to the browser over WebRTC/WHEP. No transcoding — the drone's
+# H.264 Baseline L4 passes through untouched, which is both lower latency
+# and keeps avdec_h264 out of the pilot-critical path entirely (guide §7
+# risk #8 / drone repo GCS_INTEGRATION.md §8.5).
+#
+# WSL_IP_PLACEHOLDER is substituted at launch by start-receiver.sh.
+
+logLevel: info
+
+# --- ingest: the receiver pipeline publishes here over RTSP --------------
+rtsp: yes
+rtspTransports: [tcp]
+rtspAddress: :8554
+
+# --- egress: the browser consumes this over WebRTC/WHEP ------------------
+webrtc: yes
+webrtcAddress: :8889
+# ICE host candidates. MediaMTX runs in WSL2 while the browser runs on
+# Windows, so it must advertise an address Windows can actually route to —
+# 127.0.0.1 alone is unreachable from the Windows side and the connection
+# silently fails to establish. The WSL2 IP changes across restarts, hence
+# the placeholder rather than a hardcoded value.
+webrtcAdditionalHosts: [WSL_IP_PLACEHOLDER]
+webrtcLocalUDPAddress: :8189
+
+# --- everything we don't need, off (smaller surface, fewer ports) --------
+hls: no
+rtmp: no
+srt: no
+api: no
+metrics: no
+playback: no
+
+paths:
+  # Published to by the receiver pipeline, read by the dashboard.
+  drone:
+    source: publisher
