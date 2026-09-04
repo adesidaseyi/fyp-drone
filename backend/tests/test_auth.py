@@ -101,3 +101,24 @@ def test_health_still_unauthenticated() -> None:
     with TestClient(app) as client:
         response = client.get("/api/health")
     assert response.status_code == 200
+
+
+def test_blank_but_present_env_var_falls_back_to_default_path(monkeypatch) -> None:
+    """Regression test: a `.env` line present but with nothing after the `=`
+    (e.g. `GCS_DB_PATH=`) sets the variable to "", not "unset". `.get(key,
+    default)` only falls back on a fully missing key, so this used to
+    resolve to an empty path — which sqlite3.connect() treats as "make a
+    private temporary database and discard it when the connection closes".
+    Every query then looked like "no such table: users" even though the
+    real database on disk (at the intended default path) was completely
+    fine and untouched. `_db_path()` must treat blank the same as absent."""
+    from app.db import _db_path
+
+    monkeypatch.delenv("GCS_DB_PATH", raising=False)
+    assert _db_path() == "gcs_users.db"
+
+    monkeypatch.setenv("GCS_DB_PATH", "")  # present but blank, like the .env bug
+    assert _db_path() == "gcs_users.db"
+
+    monkeypatch.setenv("GCS_DB_PATH", "/some/real/path.db")
+    assert _db_path() == "/some/real/path.db"

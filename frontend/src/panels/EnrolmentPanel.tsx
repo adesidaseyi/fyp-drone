@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthProvider";
-import { deleteIdentity, enrolIdentity, getIdentities } from "../lib/api";
+import { deleteIdentity, enrolIdentity, getIdentities } from "../reactlib/api";
 import type { IdentityRecord } from "../types/contracts";
 
 const MIN_IMAGES = 5;

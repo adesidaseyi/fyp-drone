@@ -37,7 +37,13 @@ export interface TelemetryMessage {
   type: "telemetry";
   ts: number;
   attitude: Attitude;
-  position: Position;
+  /**
+   * null when the aircraft has no GPS fix (indoors it sends no position
+   * message at all). Don't substitute a default — 0,0 is a real location in
+   * the Atlantic and the map would point at it. `gps.fix_type === 0` carries
+   * the same meaning in MAVLink's own terms.
+   */
+  position: Position | null;
   battery: Battery;
   gps: GpsFix;
   vfr: Vfr;

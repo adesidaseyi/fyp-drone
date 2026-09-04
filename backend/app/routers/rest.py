@@ -5,6 +5,7 @@ data; Phase 3 swaps this for a real FaceNet embedding store + SQLite.
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 
@@ -100,7 +101,11 @@ async def list_events(
 async def health() -> HealthStatus:
     return HealthStatus(
         status="ok",
-        mode="mock",
+        # Reflects the actual telemetry source in use, not a hardcoded
+        # label — was hardcoded "mock" before TELEMETRY_SOURCE existed,
+        # which would silently lie once real MAVLink was wired in. Detection
+        # and alerts are still always mock regardless (Phase 3 pieces 3/4).
+        mode=(os.environ.get("TELEMETRY_SOURCE") or "mock").lower(),
         websocket_clients=manager.client_count,
         uptime_s=round(time.monotonic() - _start_time, 1),
     )

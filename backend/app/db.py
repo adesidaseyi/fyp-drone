@@ -20,7 +20,14 @@ from dataclasses import dataclass
 def _db_path() -> str:
     # Read on every call (not cached at import time) so tests can point this
     # at ":memory:" or a tmp file via monkeypatching the env var.
-    return os.environ.get("GCS_DB_PATH", "gcs_users.db")
+    #
+    # `or`, not `.get(key, default)`: an unfilled-in .env line (`GCS_DB_PATH=`,
+    # present but empty) must fall back to the default too, not just a fully
+    # absent variable. Learned the hard way — sqlite3.connect("") silently
+    # opens a private temporary database that's discarded when the
+    # connection closes, so every query looked like "no such table: users"
+    # even though the real database on disk was untouched and fine.
+    return os.environ.get("GCS_DB_PATH") or "gcs_users.db"
 
 
 @contextmanager
